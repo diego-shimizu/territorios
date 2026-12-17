@@ -1,0 +1,4 @@
+Esta pasta recebe o mapa da região (regiao.pmtiles e versao.json).
+
+Eles são criados pela ação "Gerar mapa da região", na aba Actions do GitHub.
+Enquanto não forem gerados, o app usa o mapa online do OpenStreetMap (precisa de internet).

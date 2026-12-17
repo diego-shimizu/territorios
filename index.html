@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cartão de Território</title>
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icones/icone-192.png">
+<link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Território">
+<link rel="stylesheet" href="lib/fontes.css">
+<link rel="stylesheet" href="lib/leaflet.css">
+<script src="lib/leaflet.js"></script>
+<script src="lib/pmtiles.js"></script>
+<script src="lib/protomaps-leaflet.js"></script>
+<script src="config.js"></script>
+<script src="fila.js"></script>
+<script src="mapa.js"></script>
+<style>
+  /* ===== Mesma identidade da gestão (Inter, azul-marinho, cinzas frios), com letras e botões grandes para o celular ===== */
+  :root{
+    --azul:#0f172a; --texto:#0f172a; --suave:#64748b; --fundo:#f8fafc; --borda:#e2e8f0;
+    --encontrado:#16a34a; --nao:#dc2626; --familia:#2563eb; --naovisitado:#64748b; --pendente:#b45309;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;font-family:Inter,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--texto);background:var(--fundo);font-size:17px;-webkit-font-smoothing:antialiased}
+  button,input,textarea{font-family:inherit}
+  svg.i{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  /* Página rola em blocos: mapa → endereços → botões */
+  html{scroll-behavior:smooth}
+  html,body{height:auto;min-height:100%}
+  :root{--cab:0px}
+  #app{display:block}
+  header{background:#fff;padding:14px 18px;border-bottom:1px solid var(--borda)}
+  header .cod{font-size:22px;font-weight:700;color:var(--texto);line-height:1.2;letter-spacing:-.02em}
+  header .loc{font-size:14px;color:var(--suave);margin-top:3px;line-height:1.35;font-weight:400}
+  .prog{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:14px;font-weight:500;color:var(--suave)}
+  .prog .barra-p{flex:1;height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden}
+  .prog .barra-p i{display:block;height:100%;background:var(--encontrado);border-radius:3px;transition:width .3s}
+  #blocoMapa{scroll-snap-align:start;scroll-margin-top:var(--cab);position:relative}
+  #mapa{height:46vh;height:46dvh;min-height:260px;background:#f1f5f9;position:relative;z-index:0}
+  .leaflet-container{font-family:Inter,Arial,sans-serif}
+  .leaflet-bar{border:1px solid var(--borda)!important;box-shadow:0 1px 3px rgba(15,23,42,.1)!important;border-radius:10px!important;overflow:hidden}
+  .leaflet-bar a{color:var(--texto)!important}
+  .ver-lista{display:flex;width:100%;height:58px;align-items:center;justify-content:center;gap:8px;border:0;background:var(--fundo);
+             font:inherit;font-weight:600;font-size:15px;color:var(--texto);cursor:pointer}
+  .ver-lista i{font-style:normal;display:inline-block;animation:pula 1.6s ease-in-out infinite}
+  @keyframes pula{0%,100%{transform:translateY(0)}50%{transform:translateY(4px)}}
+  /* A lista ocupa só o que precisa: os botões ficam logo abaixo do último endereço */
+  #blocoLista{scroll-margin-top:var(--cab)}
+  #lista{padding:14px 14px 0}
+  .ver-todos{width:34px;height:34px;display:flex!important;align-items:center;justify-content:center;background:#fff;color:var(--texto);text-decoration:none}
+  .ver-todos svg.i{width:18px;height:18px}
+  .dica-mapa{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(15,23,42,.82);color:#fff;padding:12px 18px;
+             border-radius:12px;font-weight:500;font-size:15px;z-index:500;pointer-events:none;opacity:0;transition:opacity .25s;text-align:center}
+  .dica-mapa.on{opacity:1}
+  .dica{font-size:14px;color:var(--suave);margin:2px 4px 10px}
+  .item{display:flex;align-items:center;gap:14px;background:#fff;border:1px solid var(--borda);border-radius:14px;
+        padding:14px 14px 14px 12px;margin-bottom:10px;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+  .item:active{background:#f1f5f9}
+  .num{flex:none;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+       font-weight:600;font-size:16px;color:var(--texto);background:#f1f5f9;box-shadow:inset 0 0 0 3px var(--cor,#e2e8f0)}
+  .item .end{font-weight:600;font-size:17px;line-height:1.35}
+  .item .ref{font-size:14px;color:var(--suave);margin-top:2px}
+  .selo{display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:14px;font-weight:500;padding:3px 10px 3px 8px;border-radius:20px}
+  .selo svg.i{width:15px;height:15px}
+  .s-pend{background:#fffbeb;color:var(--pendente)}
+  .s-ok{background:#f0fdf4;color:#15803d}
+  .s-nao{background:#fef2f2;color:#b91c1c}
+  .s-fam{background:#eff6ff;color:#1d4ed8}
+  .s-nvis{background:#f1f5f9;color:#475569}
+  /* mapa de Indicações */
+  .s-conf{background:#f0fdf4;color:#15803d}
+  .s-nexiste{background:#fef2f2;color:#b91c1c}
+  .s-naplica{background:#f1f5f9;color:#475569}
+  .det-ind{background:#fffbeb;border:1px solid #fef3c7;border-radius:12px;padding:10px 12px;margin-top:10px;font-size:14.5px;line-height:1.5;white-space:pre-wrap;display:none;color:#422006}
+  .antes{font-size:13px;color:var(--suave);margin-top:5px}
+  .seta{margin-left:auto;color:#cbd5e1;display:flex}
+
+  .s-tarde{background:#f5f3ff;color:#6d28d9}
+  /* Não visitar: endereço em vermelho, sem registro */
+  .nv,.item .end.nv{color:var(--nao)}
+  .aviso-nv{display:none;background:#fef2f2;color:#b91c1c;border-radius:12px;padding:10px 12px;margin-top:10px;font-size:14.5px;font-weight:500;line-height:1.45}
+  #pEnd.modo-nv .aviso-nv{display:flex;gap:8px;align-items:flex-start}
+  #pEnd.modo-nv .so-visita{display:none!important}
+  /* Observações do endereço (escritas na gestão): entre parênteses, menor e em vermelho */
+  .obs-end{color:var(--nao);font-size:.8em;font-weight:500}
+  .barra{display:flex;gap:10px;padding:4px 14px calc(18px + env(safe-area-inset-bottom))}
+  .barra .btn{padding:12px 8px;font-size:15.5px;border-radius:12px}
+  .btn{flex:1;border:1px solid transparent;border-radius:14px;padding:15px 10px;font:inherit;font-weight:600;font-size:17px;cursor:pointer;
+       display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+  .btn-pri{background:var(--azul);color:#fff}
+  .btn-sec{background:#fff;color:var(--texto);border-color:var(--borda)}
+  .btn-ok{background:var(--encontrado);color:#fff}
+  .btn:disabled{opacity:.5}
+
+  /* Pinos (a cor de cada pino não muda) */
+  .pino{width:34px;height:44px;position:relative}
+  .pino .gota{position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
+              border:2px solid #fff;box-shadow:0 2px 4px rgba(0,0,0,.35)}
+  .pino b{position:absolute;left:0;top:0;width:34px;height:34px;display:flex;align-items:center;justify-content:center;
+          color:#fff;font:700 14px Inter,Arial,sans-serif}
+
+  /* Painel inferior */
+  #fundo{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:900;display:none}
+  .painel{position:fixed;left:0;right:0;bottom:0;background:#fff;border-radius:22px 22px 0 0;z-index:1000;
+          max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;padding:4px 18px calc(18px + env(safe-area-inset-bottom));
+          transform:translateY(105%);transition:transform .22s ease;box-shadow:0 -10px 30px rgba(15,23,42,.12)}
+  .painel.aberto{transform:none}
+  .alca{width:40px;height:5px;border-radius:3px;background:#cbd5e1;margin:4px auto 10px}
+  /* Quadros com o mesmo tamanho dos botões "Rota completa" e "Devolver" */
+  .painel h2{margin:0;font-size:18.5px;line-height:1.35;font-weight:700;letter-spacing:-.01em}
+  .painel .ref{color:var(--suave);font-size:14.5px;margin-top:4px;line-height:1.45}
+  .painel .btn{padding:12px 8px;font-size:15.5px;border-radius:12px}
+  .acoes-topo{display:flex;gap:8px;margin-top:12px}
+  .ultima{background:var(--fundo);border:1px solid var(--borda);border-radius:12px;padding:8px 12px;margin:12px 0 0;font-size:14.5px;line-height:1.5}
+  .ultima .tit{font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--suave);margin-bottom:2px}
+  .ultima .obs{margin-top:4px;color:var(--suave);font-style:italic}
+  .rotulo{font-weight:600;font-size:14.5px;margin:14px 0 6px}
+  .opcoes{display:flex;flex-direction:column;gap:8px}
+  .opcao{border:1px solid var(--borda);background:#fff;border-radius:12px;padding:8px 12px;font:inherit;font-size:16px;font-weight:500;
+         text-align:left;display:flex;align-items:center;gap:12px;cursor:pointer;color:var(--texto)}
+  .opcao .ic{flex:none;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#f1f5f9;color:#475569}
+  .opcao .ic svg.i{width:17px;height:17px}
+  .opcao.sel{box-shadow:0 0 0 2px currentColor inset}
+  .opcao[data-s="Encontrado"] .ic,.opcao[data-s="Foi confirmada"] .ic{background:#f0fdf4;color:#15803d}
+  .opcao[data-s="Não encontrado"] .ic,.opcao[data-s="Não existe"] .ic{background:#fef2f2;color:#b91c1c}
+  .opcao[data-s="Família"] .ic{background:#eff6ff;color:#1d4ed8}
+  .opcao.sel[data-s="Encontrado"],.opcao.sel[data-s="Foi confirmada"]{color:#15803d;background:#f0fdf4;border-color:#15803d}
+  .opcao.sel[data-s="Não encontrado"],.opcao.sel[data-s="Não existe"]{color:#b91c1c;background:#fef2f2;border-color:#b91c1c}
+  .opcao.sel[data-s="Família"]{color:#1d4ed8;background:#eff6ff;border-color:#1d4ed8}
+  .opcao.sel[data-s="Não visitado"],.opcao.sel[data-s="Não se aplica"]{color:#334155;background:#f1f5f9;border-color:#334155}
+  /* 16px é o mínimo para o iPhone não dar zoom sozinho ao tocar no campo */
+  textarea,input[type=text]{width:100%;border:1px solid var(--borda);border-radius:12px;padding:10px 12px;font:inherit;font-size:16px;background:#fff;color:var(--texto)}
+  textarea{min-height:64px;resize:vertical;line-height:1.45}
+  ::placeholder{color:#94a3b8}
+  textarea:focus,input:focus{outline:none;border-color:#94a3b8;box-shadow:0 0 0 3px rgba(15,23,42,.07)}
+  .acoes{display:flex;gap:10px;margin-top:14px}
+  .erro{color:var(--nao);font-weight:500;font-size:14px;margin-top:8px;min-height:1em}
+  .progresso{height:4px;border-radius:2px;background:#e2e8f0;overflow:hidden;margin-top:12px;display:none}
+  .progresso i{display:block;height:100%;width:35%;background:var(--azul);border-radius:2px;animation:corre 1.1s ease-in-out infinite}
+  @keyframes corre{0%{transform:translateX(-100%)}100%{transform:translateX(290%)}}
+  .ocupado .progresso{display:block}
+  .ocupado .opcao,.ocupado a.btn{pointer-events:none;opacity:.6}
+  .msg-ocupado{display:none;text-align:center;font-weight:500;color:var(--texto);margin-top:6px;font-size:15px}
+  .ocupado .msg-ocupado{display:block}
+  .prazo{margin-top:6px;font-size:14px;font-weight:600;color:var(--texto)}
+  .prazo.vencido{color:var(--nao)}
+  .aviso-rota{background:#fffbeb;color:#92400e;border:1px solid #fde68a;border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:14px;font-weight:500;display:none;line-height:1.45}
+  /* Faixa de lembrete no topo da lista */
+  #faixa{border-radius:14px;padding:12px 14px;margin:0 0 12px;font-size:14.5px;font-weight:500;line-height:1.45;display:none;border:1px solid}
+  #faixa.f-pend{display:block;background:#fffbeb;color:#92400e;border-color:#fde68a}
+  #faixa.f-ok{display:block;background:#f0fdf4;color:#15803d;border-color:#bbf7d0}
+  #faixa .btn{margin-top:10px;padding:11px;font-size:15.5px;width:100%;border-radius:12px}
+  #faixa.pulsa{animation:pulsa .8s ease 2}
+  @keyframes pulsa{50%{box-shadow:0 0 0 5px rgba(245,158,11,.35)}}
+  .faltam{background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:12px 14px;margin-top:12px;font-size:14.5px;line-height:1.55;color:#78350f}
+  .faltam ul{margin:6px 0 0;padding-left:20px}
+  .festa{width:56px;height:56px;border-radius:50%;background:#f0fdf4;color:#15803d;display:flex;align-items:center;justify-content:center;margin:4px auto 12px}
+  .festa svg.i{width:28px;height:28px}
+  #dPronto h2{text-align:center} #dPronto .ref{text-align:center}
+  .passos{margin:12px 0 0;padding-left:22px;font-size:15.5px;line-height:1.55}
+  .passos li{margin-bottom:6px}
+  .dica-boas{background:var(--fundo);border:1px solid var(--borda);border-radius:12px;padding:10px 12px;margin-top:10px;font-size:14.5px;line-height:1.5;color:var(--suave)}
+
+  #aviso{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--azul);color:#fff;padding:12px 20px;
+         border-radius:30px;font-weight:500;z-index:2000;display:none;white-space:nowrap;box-shadow:0 10px 30px rgba(15,23,42,.25)}
+  .tela{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+         background:var(--fundo);z-index:3000;text-align:center;padding:30px;font-size:18px;color:var(--suave);line-height:1.55}
+  .tela b{color:var(--texto)}
+  .tela .ic-tela{width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+  .tela .ic-tela svg.i{width:30px;height:30px}
+  #falha .ic-tela{background:#fef2f2;color:#b91c1c} #fim .ic-tela{background:#f0fdf4;color:#15803d}
+  #falha,#fim{display:none}
+  .giro{width:40px;height:40px;border:3px solid #e2e8f0;border-top-color:var(--azul);border-radius:50%;animation:g 0.9s linear infinite;margin-bottom:16px}
+  @keyframes g{to{transform:rotate(360deg)}}
+  /* Envio: registros guardados no celular aguardando internet */
+  .sinc{display:none;align-items:center;gap:8px;margin-top:8px;font-size:14px;font-weight:500;color:#92400e;background:#fffbeb;
+        border:1px solid #fde68a;border-radius:10px;padding:7px 10px}
+  .sinc.on{display:flex}
+  .sinc svg.i{width:17px;height:17px}
+  .sinc span{flex:1}
+  .sinc button{border:0;background:none;font:inherit;font-weight:600;color:#92400e;text-decoration:underline;padding:4px;cursor:pointer}
+  .sinc.enviando{color:#334155;background:#f1f5f9;border-color:#e2e8f0}
+  .sinc.enviando svg.i{animation:g 1.1s linear infinite}
+  .recusa{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:14px;padding:12px 14px;margin:0 0 12px;font-size:14.5px;line-height:1.45}
+  .recusa .btn{margin-top:10px;padding:10px;font-size:15px;width:100%;border-radius:12px}
+  #pendDev{display:none}
+  #pendDev .ic-tela{background:#fffbeb;color:#b45309}
+  #pendDev .btn{flex:none;width:100%;max-width:320px;margin-top:22px}
+  #pendDev .erro{min-height:0}
+  @media (min-width:700px){
+    #app{max-width:900px;margin:0 auto}
+    .painel{max-width:600px;margin:0 auto}
+  }
+</style>
+</head>
+<body>
+<div id="carregando" class="tela"><div class="giro"></div>Abrindo o território…</div>
+<div id="falha" class="tela"><div class="ic-tela"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg></div><div id="falhaTxt"></div></div>
+<div id="pendDev" class="tela"><div class="ic-tela"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h.01"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M19 12.9a10 10 0 0 0-2.3-1.7"/><path d="M2 8.8a15 15 0 0 1 4.2-2.7"/><path d="M22 8.8a15 15 0 0 0-11.3-3.8"/><path d="m2 2 20 20"/></svg></div>
+  <div id="pendDevTxt"><b>Sem internet. Tente reenviar mais tarde</b></div>
+  <div class="erro" id="pendDevErro"></div>
+  <button class="btn btn-pri" id="pendDevBtn">Tentar reenviar</button></div>
+<div id="fim" class="tela"><div class="ic-tela"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg></div><div id="fimTxt"></div></div>
+
+<div id="app">
+  <header>
+    <div class="cod" id="cod"></div>
+    <div class="loc" id="loc"></div>
+    <div class="sinc" id="sinc"></div>
+  </header>
+  <section id="blocoMapa">
+    <div id="mapa"></div>
+  </section>
+  <section id="blocoLista">
+    <div id="lista"></div>
+    <div class="barra">
+      <a class="btn btn-pri" id="btnRota" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg> Rota completa</a>
+      <button class="btn btn-sec" id="btnDevolver"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg> Devolver</button>
+    </div>
+  </section>
+</div>
+
+<div id="fundo"></div>
+
+<!-- Painel do endereço: Endereço, Como chegar, Última visita, Seu nome, Como foi a visita, Observações -->
+<div class="painel" id="pEnd" role="dialog" aria-modal="true">
+  <div class="alca"></div>
+  <div class="aviso-rota" id="pAviso"></div>
+  <h2 id="pTitulo"></h2>
+  <div class="det-ind" id="pDet"></div>
+  <div class="aviso-nv" id="pNV"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg><span>Este endereço está marcado como <b>Não visitar</b>. Não é preciso registrar.</span></div>
+  <div class="acoes-topo so-visita">
+    <a class="btn btn-pri" id="pRota" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3z"/></svg> Como chegar</a>
+    <button class="btn btn-sec" id="pTarde"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> Mais tarde</button>
+  </div>
+  <div class="ultima" id="pUltima"></div>
+  <div class="so-visita">
+    <div class="rotulo">Seu nome</div>
+    <input type="text" id="pNome" autocomplete="name" placeholder="Digite seu nome">
+    <div class="rotulo" id="pRotStatus">Como foi a visita?</div>
+    <div class="opcoes" id="pOpcoes"></div>
+    <div class="rotulo">Observações</div>
+    <textarea id="pObs" placeholder="Ex.: mudou-se, faleceu, não quer mais visitas, voltar à tarde…"></textarea>
+  </div>
+  <div class="progresso"><i></i></div>
+  <div class="msg-ocupado">Salvando, aguarde…</div>
+  <div class="erro" id="pErro"></div>
+  <div class="acoes">
+    <button class="btn btn-sec" data-fechar id="pCancelar">Cancelar</button>
+    <button class="btn btn-pri so-visita" id="pSalvar">Salvar</button>
+  </div>
+</div>
+
+<!-- Painel de devolução -->
+<div class="painel" id="pDev" role="dialog" aria-modal="true">
+  <div class="alca"></div>
+  <div id="dPronto">
+    <div class="festa" id="dFesta"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>
+    <h2 id="dTitulo">Devolver o território</h2>
+    <div class="ref" id="dSub">Todos os endereços foram registrados. Toque em Devolver para avisar que você terminou este cartão.</div>
+    <div class="progresso"><i></i></div>
+    <div class="msg-ocupado">Enviando, aguarde…</div>
+    <div class="erro" id="dErro"></div>
+    <div class="acoes">
+      <button class="btn btn-ok" id="dSalvar">Devolver</button>
+    </div>
+  </div>
+  <div id="dFalta">
+    <h2>Ainda não dá para devolver</h2>
+    <div class="faltam">Registre como foi a visita em <b>todos</b> os endereços antes de devolver. Faltam:<ul id="dLista"></ul></div>
+    <div class="acoes"><button class="btn btn-pri" data-fechar>Entendi</button></div>
+  </div>
+</div>
+
+<!-- Aviso: abriu rota para outro endereço sem registrar o anterior -->
+<div class="painel" id="pPend" role="dialog" aria-modal="true">
+  <div class="alca"></div>
+  <h2>Falta registrar a visita anterior</h2>
+  <div class="faltam" id="ppTxt"></div>
+  <div class="acoes" style="flex-direction:column">
+    <button class="btn btn-pri" id="ppRegistrar"></button>
+    <a class="btn btn-sec" id="ppIr" target="_blank" rel="noopener">Ir mesmo assim</a>
+  </div>
+</div>
+
+<!-- Boas-vindas: aparece na primeira vez que este link é aberto neste aparelho -->
+<div class="painel" id="pBoas" role="dialog" aria-modal="true">
+  <div class="alca"></div>
+  <h2>Como usar este cartão</h2>
+  <ol class="passos">
+    <li>Toque num <b>endereço</b> da lista ou num pino do mapa.</li>
+    <li>Logo depois da visita, escolha <b>como foi</b> e toque em <b>Salvar</b>.</li>
+    <li>Quando registrar todos, toque em <b>Devolver</b>.</li>
+  </ol>
+  <div class="dica-boas">Vai passar mais tarde em alguma casa? Abra o endereço e toque em <b>Mais tarde</b>: ele vai para o fim da lista.</div>
+  <div class="acoes"><button class="btn btn-pri" data-fechar>Entendi</button></div>
+</div>
+
+<div id="aviso"></div>
+
+<script>
+/* Link do território: ?t=… (ao abrir pelo ícone na tela inicial, usa o último link aberto neste aparelho) */
+const TOKEN = (function(){
+  let t = '';
+  try { t = new URLSearchParams(location.search).get('t') || ''; } catch (e) {}
+  try { if (t) localStorage.setItem('ultimoToken', t); else t = localStorage.getItem('ultimoToken') || ''; } catch (e) {}
+  return t.trim();
+})();
+let BASE_T = null, FILA = [], RECUSAS = [], FUNDO = null;
+let T = null, mapa = null, marcadores = {}, atual = null, escolhido = null;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const IC = {"checkCirc": "<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/></svg>", "xCirc": "<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6M9 9l6 6\"/></svg>", "pessoas": "<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8\"/></svg>", "desfazer": "<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 3-6.7L3 8\"/><path d=\"M3 3v5h5\"/></svg>", "menos": "<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 12h14\"/></svg>", "relogio": "<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/></svg>", "ampulheta": "<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 22h14M5 2h14M17 22v-4.2a2 2 0 0 0-.6-1.4L12 12l-4.4 4.4a2 2 0 0 0-.6 1.4V22M7 2v4.2a2 2 0 0 0 .6 1.4L12 12l4.4-4.4a2 2 0 0 0 .6-1.4V2\"/></svg>", "devolver": "<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 14 4 9l5-5\"/><path d=\"M4 9h10.5a5.5 5.5 0 0 1 0 11H11\"/></svg>", "enquadrar": "<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3\"/></svg>", "lista": "<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01\"/></svg>", "chevronDir": "<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m9 6 6 6-6 6\"/></svg>", "nuvem": "<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 13v8\"/><path d=\"M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2\"/><path d=\"m8 17 4-4 4 4\"/></svg>"};
+const ic = n => IC[n] || '';
+const ICONE = {'Encontrado':ic('checkCirc'),'Não encontrado':ic('xCirc'),'Família':ic('pessoas'),'Não visitado':ic('desfazer'),
+               'Foi confirmada':ic('checkCirc'),'Não existe':ic('xCirc'),'Não se aplica':ic('menos')};
+const SLUG = {'Encontrado':'ok','Não encontrado':'nao','Família':'fam','Não visitado':'nvis',
+              'Foi confirmada':'conf','Não existe':'nexiste','Não se aplica':'naplica'};
+const n2 = n => String(n).padStart(2, '0');
+
+const ls = {get:k => {try{return localStorage.getItem(k)||''}catch(e){return ''}}, set:(k,v) => {try{localStorage.setItem(k,v)}catch(e){}}};
+/* "Seu nome" não vem mais preenchido com o designado. Depois que a pessoa digita uma vez,
+   o nome é lembrado só neste link e neste aparelho, para não precisar digitar em cada endereço. */
+function nomePadrao(){ return ls.get('nome_' + TOKEN); }
+function guardaNome(n){ ls.set('nome_' + TOKEN, n); }
+
+/* Ordem da lista: os pendentes "para mais tarde" vão para o fim (na ordem em que foram adiados).
+   O número de cada endereço (e do pino no mapa) não muda. */
+/* Endereço + complemento na frente (mesma fonte), e "(Não visitar)" quando marcado */
+const obsEnd = e => e.observacao ? ' <span class="obs-end">(' + esc(e.observacao) + ')</span>' : '';
+const textoEnd = e => e.rua + ', ' + e.numero + (e.referencia ? ' ' + e.referencia : '') + (e.naoVisitar ? ' (Não visitar)' : '');
+/* Endereços que precisam de registro para devolver (os "Não visitar" ficam de fora) */
+const exigidos = () => T.enderecos.filter(e => !e.naoVisitar);
+const tudoFeito = () => exigidos().length > 0 && exigidos().every(e => e.atual);
+const tarde = e => e.adiado && !e.atual;
+function listaOrdenada(){
+  return T.enderecos.slice().sort((a, b) => (tarde(a) - tarde(b)) ||
+    (tarde(a) ? (a.adiadoEm || 0) - (b.adiadoEm || 0) : a.ordem - b.ordem));
+}
+
+/* ---------- Planilha (Apps Script) ---------- */
+/* Lê o território da planilha. Erro com .definitivo = recusa do servidor (link inválido); sem isso = sem internet. */
+async function carregaServidor(){
+  const r = await chamaPlanilha({acao:'carregar', token:TOKEN}, 40000);
+  if (!r.ok) { const e = new Error(r.erro || 'Erro'); e.definitivo = !r.temporario; throw e; }
+  return r.dados;
+}
+async function guardaBase(dados){ BASE_T = dados; try { await bdPor('terr', {token:TOKEN, dados:dados, em:Date.now()}); } catch (e) {} }
+
+/* ---------- O que aparece = cópia da planilha + o que ainda está na fila deste celular ---------- */
+const p2 = n => String(n).padStart(2, '0');
+const dataTexto = ms => { const d = new Date(ms); return p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+d.getFullYear()+' '+p2(d.getHours())+':'+p2(d.getMinutes()); };
+function sobrepoe(base, fila){
+  const t = JSON.parse(JSON.stringify(base));
+  if (!t.enderecos) return t;
+  fila.forEach(i => {
+    const e = t.enderecos.find(x => x.id === i.enderecoId);
+    if (i.tipo === 'visita' && e) {
+      const v = {data:dataTexto(i.quando), status:i.status, observacao:i.observacao, publicador:i.publicador, pendente:true};
+      e.atual = v; e.ultima = v; e.adiado = false;
+    } else if (i.tipo === 'adiar' && e) { e.adiado = !!i.sim; e.adiadoEm = i.sim ? i.quando : 0; }
+    else if (i.tipo === 'devolver') t.devolucaoPendente = true;
+  });
+  return t;
+}
+async function leLocal(){
+  try { const b = await bdLer('terr', TOKEN); if (b && b.dados) BASE_T = b.dados; } catch (e) {}
+  try { FILA = await filaDoLink(TOKEN); } catch (e) { FILA = []; }
+  try { RECUSAS = (await bdTodos('recusas')).filter(r => r.token === TOKEN); } catch (e) { RECUSAS = []; }
+}
+function recompoe(){ if (BASE_T) T = sobrepoe(BASE_T, FILA); }
+
+/* ---------- Envio da fila ---------- */
+function pedeEnvioFundo(){ // Android/Chrome: o próprio celular envia quando a internet voltar, mesmo com a página fechada
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.ready.then(reg => reg.sync && reg.sync.register('enviar-fila')).catch(() => {});
+}
+async function registra(item){
+  await filaAdicionar(TOKEN, item);
+  FILA = await filaDoLink(TOKEN); recompoe();
+  pedeEnvioFundo();
+  setTimeout(() => tentaEnviar(), 50);
+}
+let enviandoAgora = false, envioEmCurso = null;
+/* Envia a fila; se já houver um envio em andamento, espera ele e envia de novo o que tiver entrado depois */
+function tentaEnviar(){
+  if (envioEmCurso) return envioEmCurso.then(() => tentaEnviar());
+  envioEmCurso = (async () => {
+    let todos = [];
+    try { todos = await bdTodos('fila'); } catch (e) {}
+    if (!todos.length) { desenhaSinc(); return null; }
+    enviandoAgora = true; desenhaSinc();
+    let r = null;
+    try { r = await enviarFila(); } catch (e) { r = {semRede:true}; }
+    enviandoAgora = false;
+    await atualizaDoAparelho();
+    return r;
+  })().finally(() => { envioEmCurso = null; });
+  return envioEmCurso;
+}
+/* Depois de um envio (desta página ou do envio em segundo plano): relê o aparelho e redesenha */
+async function atualizaDoAparelho(){
+  await leLocal();
+  if (!BASE_T) return;
+  if (ocupado()) { precisaRedesenhar = true; desenhaSinc(); return; }
+  recompoe(); mostraTerritorio(false);
+}
+let precisaRedesenhar = false;
+function desenhaSinc(){
+  const el = $('sinc'); if (!el) return;
+  const n = FILA.length;
+  if (!n || (T && (T.devolvido || T.devolucaoPendente))) { el.className = 'sinc'; el.innerHTML = ''; return; }
+  if (enviandoAgora) {
+    el.className = 'sinc on enviando';
+    el.innerHTML = ic('desfazer') + '<span>Enviando ' + n + ' registro(s)…</span>';
+    return;
+  }
+  el.className = 'sinc on';
+  el.innerHTML = ic('nuvem') + '<span>' + n + (n === 1 ? ' registro aguardando envio' : ' registros aguardando envio') + '</span><button id="sincBtn">Enviar agora</button>';
+  $('sincBtn').onclick = () => tentaEnviar();
+}
+try { const c = canalFila(); if (c) c.onmessage = () => atualizaDoAparelho(); } catch (e) {}
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+setInterval(() => { if (FILA.length && navigator.onLine !== false) tentaEnviar(); }, 30000);
+
+function destino(e){
+  return (e.lat != null && e.lng != null) ? (+e.lat).toFixed(6) + ',' + (+e.lng).toFixed(6)
+    : encodeURIComponent(e.rua + ', ' + e.numero + ' - ' + (e.cidade || T.cidade));
+}
+function linkRota(e){ return 'https://www.google.com/maps/dir/?api=1&destination=' + destino(e); }
+function linkRotaCompleta(){
+  // um destino por endereço físico (casais contam uma vez)
+  const vistos = {}, l = [];
+  listaOrdenada().filter(e => !e.naoVisitar).forEach(e => { const k = destino(e); if (!vistos[k]) { vistos[k] = 1; l.push(e); } });
+  if (!l.length) return '#';
+  let u = 'https://www.google.com/maps/dir/?api=1&destination=' + destino(l[l.length - 1]);
+  if (l.length > 1) u += '&waypoints=' + l.slice(0, -1).map(destino).join('%7C');
+  return u;
+}
+
+/* Pinos do mesmo endereço ficam lado a lado */
+function deslocamentos(lista){
+  const grupos = {}, dx = {};
+  lista.forEach(e => { if (e.lat == null) return; const k = e.lat.toFixed(5) + ',' + e.lng.toFixed(5); (grupos[k] = grupos[k] || []).push(e.id); });
+  Object.values(grupos).forEach(g => g.forEach((id, i) => dx[id] = (i - (g.length - 1) / 2) * 30));
+  return dx;
+}
+function iconePino(e, dx){
+  return L.divIcon({className:'', iconSize:[34,44], iconAnchor:[17 - (dx || 0), 44],
+    html:'<div class="pino"><div class="gota" style="background:'+esc(e.cor)+'"></div><b>'+n2(e.ordem)+'</b></div>'});
+}
+
+function selo(e){
+  const a = e.atual;
+  if (e.naoVisitar) return '';
+  if (a) return '<span class="selo s-'+SLUG[a.status]+'">'+ICONE[a.status]+esc(a.status)+'</span>';
+  return e.adiado ? '<span class="selo s-tarde">'+ic('relogio')+'Mais tarde</span>' : '<span class="selo s-pend">'+ic('ampulheta')+'Pendente</span>';
+}
+
+function desenhaLista(){
+  const h = [];
+  if (RECUSAS.length) h.push('<div class="recusa"><b>Não foi possível registrar ' + RECUSAS.length + (RECUSAS.length === 1 ? ' informação' : ' informações') + '.</b><br>' +
+    esc([...new Set(RECUSAS.map(r => r.erro))].join(' ')) + '<button class="btn btn-sec" id="recusaOk">Entendi</button></div>');
+  h.push('<div id="faixa"></div>');
+  listaOrdenada().forEach(e => {
+    h.push('<button class="item" data-id="'+esc(e.id)+'">' +
+      '<span class="num" style="--cor:'+esc(e.cor)+'">'+n2(e.ordem)+'</span>' +
+      '<span><div class="end'+(e.naoVisitar ? ' nv' : '')+'">'+esc(textoEnd(e))+obsEnd(e)+'</div>' + selo(e) +
+      '</span><span class="seta">'+ic('chevronDir')+'</span></button>');
+  });
+  if (!T.enderecos.length) h.push('<div class="dica">Nenhum endereço neste território.</div>');
+  $('lista').innerHTML = h.join('');
+  $('lista').querySelectorAll('.item').forEach(b => b.onclick = () => abrir(b.dataset.id));
+  if ($('recusaOk')) $('recusaOk').onclick = async () => { for (const r of RECUSAS) { try { await bdApagar('recusas', r.id); } catch (e) {} } RECUSAS = []; desenhaLista(); };
+  const feitos = exigidos().filter(e => e.atual).length, total = exigidos().length;
+  $('btnDevolver').innerHTML = (feitos === total && total ? ic('checkCirc') : ic('devolver')) + ' Devolver';
+  $('btnDevolver').className = 'btn ' + (feitos === total && total ? 'btn-ok' : 'btn-sec');
+  $('btnRota').href = linkRotaCompleta();
+  desenhaFaixa();
+  desenhaSinc();
+}
+
+let camadas = null;
+function desenhaMapa(){
+  if (mapa) return desenhaCamadas();
+  mapa = L.map('mapa', {zoomControl:true, attributionControl:true, zoomSnap:0.25});
+  // Mapa da região guardado no aparelho (sem internet) ou, se ainda não foi gerado, OpenStreetMap online
+  camadaFundo(mapa).then(f => { FUNDO = f; preCarrega(); });
+  camadas = L.layerGroup().addTo(mapa);
+  desenhaCamadas();
+  // botão "ver todos os endereços"
+  const Ctl = L.Control.extend({options:{position:'topleft'}, onAdd(){
+    const b = L.DomUtil.create('a', 'leaflet-bar ver-todos'); b.href = '#'; b.title = 'Ver todos os endereços'; b.innerHTML = ic('enquadrar');
+    L.DomEvent.on(b, 'click', ev => { L.DomEvent.stop(ev); verTodos(); }); return b; }});
+  mapa.addControl(new Ctl());
+  // se o tamanho da tela mudar (barra do navegador, girar o celular), reenquadra
+  let tm = null;
+  window.addEventListener('resize', () => { clearTimeout(tm); tm = setTimeout(() => { mapa.invalidateSize(); if (!mexeu) verTodos(); }, 250); });
+  mapa.on('dragstart zoomstart', ev => { if (!enquadrando) mexeu = true; });
+}
+function desenhaCamadas(){
+  camadas.clearLayers(); marcadores = {};
+  const pontos = [];
+  if (T.area) L.polygon(T.area, {color:'#555', weight:2, fillColor:'#777', fillOpacity:.10, interactive:false}).addTo(camadas);
+  const dx = deslocamentos(T.enderecos);
+  T.enderecos.forEach(e => {
+    if (e.lat == null || e.lng == null) return;
+    marcadores[e.id] = L.marker([e.lat, e.lng], {icon:iconePino(e, dx[e.id])}).addTo(camadas).on('click', () => abrir(e.id));
+    pontos.push([e.lat, e.lng]);
+  });
+  PONTOS = pontos;
+  if (!mexeu) verTodos();
+}
+let PONTOS = [], mexeu = false, enquadrando = false;
+/* Com internet, baixa a área do território para o mapa funcionar sem sinal */
+function preCarrega(){
+  if (!FUNDO || !T || navigator.onLine === false) return;
+  const pts = PONTOS.concat(T.area || []);
+  preCarregaArea(FUNDO, pts, TOKEN).catch(() => {});
+}
+/** Enquadra todos os pinos, com folga para o desenho do pino (alto) e do número. */
+function verTodos(){
+  mapa.invalidateSize();
+  enquadrando = true;
+  if (!PONTOS.length) mapa.setView([-21.68, -51.07], 14);
+  else if (PONTOS.length === 1) mapa.setView(PONTOS[0], 17);
+  else mapa.fitBounds(L.latLngBounds(PONTOS), {paddingTopLeft:[58, 56], paddingBottomRight:[30, 30], maxZoom:17});
+  setTimeout(() => { enquadrando = false; mexeu = false; }, 400);
+}
+
+function abrir(id, avisoTxt){
+  atual = T.enderecos.find(e => e.id === id);
+  if (!atual) return;
+  fechaSemTrava();
+  $('pAviso').textContent = avisoTxt || ''; $('pAviso').style.display = avisoTxt ? 'block' : 'none';
+  $('pTitulo').innerHTML = esc(textoEnd(atual)) + obsEnd(atual);
+  $('pTitulo').classList.toggle('nv', !!atual.naoVisitar);
+  $('pEnd').classList.toggle('modo-nv', !!atual.naoVisitar);
+  $('pCancelar').textContent = atual.naoVisitar ? 'Fechar' : 'Cancelar';
+  // mapa IND: as informações da indicação ficam no lugar de "Última visita" (que não aparece) e usa "A indicação:"
+  $('pDet').textContent = atual.detalhes || ''; $('pDet').style.display = atual.detalhes ? 'block' : 'none';
+  if (T.indicacoes) { $('pUltima').before($('pDet')); $('pUltima').style.display = 'none'; $('pDet').style.marginTop = '12px'; }
+  else $('pUltima').style.display = '';
+  $('pRotStatus').textContent = T.indicacoes ? 'A indicação:' : 'Como foi a visita?';
+  $('pRota').href = linkRota(atual);
+  $('pTarde').style.display = atual.atual ? 'none' : '';
+  $('pTarde').innerHTML = atual.adiado ? ic('desfazer') + ' Voltar à ordem' : ic('relogio') + ' Mais tarde';
+  const u = atual.ultima;
+  $('pUltima').innerHTML = '<div class="tit">Última visita</div>' + (u
+    ? esc(u.data)+' — <b>'+esc(u.status)+'</b>'+(u.publicador ? '<br>por '+esc(u.publicador) : '') +
+      (u.observacao ? '<div class="obs">“'+esc(u.observacao)+'”</div>' : '')
+    : 'Nenhuma visita registrada ainda.');
+  $('pNome').value = nomePadrao();
+  escolhido = atual.atual ? atual.atual.status : null;
+  $('pOpcoes').innerHTML = T.status.map(s =>
+    '<button class="opcao'+(s === escolhido ? ' sel' : '')+'" data-s="'+esc(s)+'"><span class="ic">'+ICONE[s]+'</span>'+esc(s)+'</button>').join('');
+  $('pOpcoes').querySelectorAll('.opcao').forEach(b => b.onclick = () => {
+    escolhido = b.dataset.s;
+    $('pOpcoes').querySelectorAll('.opcao').forEach(x => x.classList.toggle('sel', x === b));
+    $('pErro').textContent = '';
+  });
+  $('pObs').value = '';
+  $('pErro').textContent = '';
+  if (marcadores[id]) mapa.panTo(marcadores[id].getLatLng());
+  mostra('pEnd');
+}
+
+/* Trava os campos do painel enquanto salva */
+let salvando = false;
+function trava(painelId, sim){
+  salvando = sim;
+  const p = $(painelId);
+  p.classList.toggle('ocupado', sim);
+  p.querySelectorAll('input,textarea,button').forEach(el => el.disabled = sim);
+}
+function mostra(id){ $('fundo').style.display = 'block'; requestAnimationFrame(() => $(id).classList.add('aberto')); }
+function fechaSemTrava(){ document.querySelectorAll('.painel').forEach(p => p.classList.remove('aberto')); }
+function fecha(){ if (salvando) return; document.querySelectorAll('.painel').forEach(p => p.classList.remove('aberto')); $('fundo').style.display = 'none';
+  if (precisaAtualizar) setTimeout(atualizaSilencioso, 300);
+  else if (precisaRedesenhar) { precisaRedesenhar = false; setTimeout(atualizaDoAparelho, 300); } }
+function aviso(t){ const a = $('aviso'); a.textContent = t; a.style.display = 'block'; clearTimeout(a._t); a._t = setTimeout(() => a.style.display = 'none', 2600); }
+$('fundo').onclick = fecha;
+document.querySelectorAll('[data-fechar]').forEach(b => b.onclick = fecha);
+
+function telaFim(data){
+  $('app').style.display = 'none'; document.querySelector('.barra').style.display = 'none'; $('pendDev').style.display = 'none';
+  $('fimTxt').innerHTML = '<b>Território '+esc(T.rotulo || T.codigo)+' devolvido</b><br>em '+esc(data)+'.<br><br>Obrigado pelo seu trabalho!';
+  $('fim').style.display = 'flex';
+}
+
+/* Devolução guardada no celular, esperando internet */
+function telaDevPendente(erro){
+  fechaSemTrava(); $('fundo').style.display = 'none';
+  $('app').style.display = 'none'; document.querySelector('.barra').style.display = 'none';
+  $('pendDevErro').textContent = erro || '';
+  $('pendDev').style.display = 'flex';
+}
+$('pendDevBtn').onclick = async () => {
+  const b = $('pendDevBtn'); b.disabled = true; b.textContent = 'Enviando…'; $('pendDevErro').textContent = '';
+  await tentaEnviar();
+  b.disabled = false; b.textContent = 'Tentar reenviar';
+  posDevolucao();
+};
+/* Depois de tentar enviar a devolução: devolvido, ainda na fila, ou recusado (volta ao cartão com o motivo) */
+function posDevolucao(){
+  if (!T) return;
+  if (T.devolvido) return telaFim(T.devolvido);
+  if (T.devolucaoPendente) return telaDevPendente();
+  $('pendDev').style.display = 'none'; $('app').style.display = ''; document.querySelector('.barra').style.display = '';
+  const r = RECUSAS.find(x => x.tipo === 'devolver');
+  abreDevolver();
+  if (r) $('dErro').textContent = r.erro;
+}
+
+$('pSalvar').onclick = async () => {
+  const nome = $('pNome').value.trim();
+  if (!nome) { $('pErro').textContent = 'Digite seu nome.'; $('pNome').focus(); return; }
+  if (!escolhido) { $('pErro').textContent = 'Escolha como foi a visita.'; return; }
+  const b = $('pSalvar'); trava('pEnd', true); b.textContent = 'Salvando…'; $('pErro').textContent = '';
+  const id = atual.id;
+  try {
+    // grava no celular na hora (com ou sem internet); a fila manda para a planilha em segundo plano
+    await registra({id:novoIdLocal('v'), tipo:'visita', enderecoId:id, status:escolhido, observacao:$('pObs').value.trim(), publicador:nome, quando:Date.now()});
+    guardaNome(nome);
+    if (ls.get('rota_' + TOKEN) === id) ls.set('rota_' + TOKEN, '');
+    if (tudoFeito()) ls.set('rotaCompleta_' + TOKEN, '');
+    trava('pEnd', false); desenhaLista(); fecha(); aviso('Visita registrada');
+    if (tudoFeito()) setTimeout(abreDevolver, 700);
+  } catch (e) { $('pErro').textContent = 'Não foi possível salvar no celular: ' + (e && e.message ? e.message : e); }
+  trava('pEnd', false); b.textContent = 'Salvar';
+};
+
+/* ⏰ Mais tarde: manda o endereço para o fim da lista (fica salvo na planilha, vale em qualquer aparelho) */
+$('pTarde').onclick = async () => {
+  const e = atual, sim = !e.adiado;
+  const b = $('pTarde'); trava('pEnd', true); b.textContent = 'Salvando…'; $('pErro').textContent = '';
+  try {
+    await registra({id:novoIdLocal('a'), tipo:'adiar', enderecoId:e.id, sim:sim, quando:Date.now()});
+    trava('pEnd', false); fecha(); desenhaLista();
+    aviso(sim ? n2(e.ordem) + ' foi para o fim da lista' : n2(e.ordem) + ' voltou para a ordem');
+  } catch (x) { $('pErro').textContent = 'Não foi possível: ' + x; b.innerHTML = e.adiado ? ic('desfazer') + ' Voltar à ordem' : ic('relogio') + ' Mais tarde'; }
+  trava('pEnd', false);
+};
+
+function abreDevolver(){
+  $('aviso').style.display = 'none';
+  const faltam = listaOrdenada().filter(e => !e.naoVisitar && !e.atual);
+  $('dPronto').style.display = faltam.length ? 'none' : 'block';
+  $('dFalta').style.display = faltam.length ? 'block' : 'none';
+  if (faltam.length) {
+    $('dLista').innerHTML = faltam.map(e => '<li><b>'+n2(e.ordem)+'</b> — '+esc(textoEnd(e))+'</li>').join('');
+  } else {
+    $('dErro').textContent = '';
+  }
+  mostra('pDev');
+}
+$('btnDevolver').onclick = abreDevolver;
+
+$('dSalvar').onclick = async () => {
+  const nome = nomePadrao() || T.designado || 'Publicador';
+  const b = $('dSalvar'); trava('pDev', true); b.textContent = 'Enviando…'; $('dErro').textContent = '';
+  try {
+    if (!FILA.some(i => i.tipo === 'devolver'))
+      await filaAdicionar(TOKEN, {id:novoIdLocal('d'), tipo:'devolver', publicador:nome, observacao:'', quando:Date.now()});
+    FILA = await filaDoLink(TOKEN); recompoe(); // a devolução já está guardada no celular
+    pedeEnvioFundo();
+    await tentaEnviar();
+    await leLocal(); recompoe();
+    trava('pDev', false); fecha();
+    posDevolucao();
+  } catch (e) { $('dErro').textContent = 'Não foi possível salvar no celular: ' + (e && e.message ? e.message : e); }
+  trava('pDev', false); b.textContent = 'Devolver';
+};
+
+/* ---------- Lembrar de registrar após abrir a rota ---------- */
+const nomeEnd = e => n2(e.ordem) + ' — ' + textoEnd(e);
+function pendenteDeRota(){
+  const id = ls.get('rota_' + TOKEN);
+  const e = id && T.enderecos.find(x => x.id === id);
+  return e && !e.atual && !e.naoVisitar ? e : null;
+}
+$('pRota').addEventListener('click', ev => {
+  const ant = pendenteDeRota();
+  if (ant && ant.id !== atual.id) {
+    ev.preventDefault();
+    const destinoAtual = atual;
+    $('ppTxt').innerHTML = 'Você abriu a rota para <b>'+esc(nomeEnd(ant))+'</b>, mas ainda não registrou como foi a visita. Registre antes de seguir para o próximo endereço.';
+    $('ppRegistrar').textContent = 'Registrar ' + n2(ant.ordem) + ' agora';
+    $('ppRegistrar').onclick = () => abrir(ant.id, 'Como foi a visita neste endereço?');
+    $('ppIr').href = linkRota(destinoAtual);
+    $('ppIr').onclick = () => { ls.set('rota_' + TOKEN, destinoAtual.id); fecha(); };
+    fechaSemTrava(); mostra('pPend');
+    return;
+  }
+  if (!atual.atual) ls.set('rota_' + TOKEN, atual.id);
+});
+$('btnRota').addEventListener('click', () => { ls.set('rotaCompleta_' + TOKEN, '1'); setTimeout(desenhaFaixa, 300); });
+
+function proximoPendente(){ return listaOrdenada().find(e => !e.atual && !e.naoVisitar); }
+/* Faixa de lembrete no topo da lista: sempre visível enquanto houver algo a fazer */
+function desenhaFaixa(){
+  const f = $('faixa'); if (!f) return;
+  const total = exigidos().length, pend = exigidos().filter(e => !e.atual), nTarde = pend.filter(e => e.adiado).length;
+  if (!total) { f.className = ''; return; }
+  if (!pend.length) {
+    f.className = 'f-ok';
+    f.innerHTML = 'Todos os endereços foram registrados. Falta só devolver o território.' +
+      '<button class="btn btn-ok" id="faixaBtn">Devolver</button>';
+    $('faixaBtn').onclick = abreDevolver;
+    return;
+  }
+  const prox = proximoPendente();
+  f.className = 'f-pend';
+  f.innerHTML = 'Faltam <b>' + pend.length + ' de ' + total + '</b> endereço(s)' +
+    (nTarde ? ' (' + nTarde + ' para mais tarde)' : '') + '. Registre cada visita logo depois de passar na casa.' +
+    (ls.get('rotaCompleta_' + TOKEN) && prox ? '<button class="btn btn-pri" id="faixaBtn">Registrar ' + esc(nomeEnd(prox)) + '</button>' : '');
+  if ($('faixaBtn')) $('faixaBtn').onclick = () => abrir(prox.id);
+}
+function pulsaFaixa(){
+  const f = $('faixa'); if (!f || !f.className) return;
+  f.classList.remove('pulsa'); void f.offsetWidth; f.classList.add('pulsa');
+}
+// Ao voltar do Google Maps, abre o endereço que falta registrar
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !T || !T.enderecos || salvando) return;
+  if (document.querySelector('.painel.aberto')) return;
+  const ant = pendenteDeRota();
+  if (ant) return abrir(ant.id, 'Você abriu a rota para este endereço. Como foi a visita?');
+  const prox = proximoPendente();
+  if (ls.get('rotaCompleta_' + TOKEN) && prox) return abrir(prox.id, 'Rota completa: registre os endereços que você já visitou.');
+  pulsaFaixa(); // voltou ao link: chama a atenção para a faixa de lembrete
+});
+
+/* Ao voltar para a página: força o redesenho (evita tela branca) e, se ficou fora um tempo, atualiza os dados */
+let escondidoEm = 0, precisaAtualizar = false, atualizando = false;
+function repinta(){
+  if (mapa) { try { mapa.invalidateSize(); } catch (e) {} }
+  document.body.style.opacity = '.999';
+  requestAnimationFrame(() => requestAnimationFrame(() => { document.body.style.opacity = ''; }));
+}
+const ocupado = () => salvando || !!document.querySelector('.painel.aberto');
+async function atualizaSilencioso(){
+  if (!T || T.devolvido || atualizando) return;
+  if (ocupado()) { precisaAtualizar = true; return; }
+  atualizando = true;
+  try {
+    await tentaEnviar();
+    const novo = await carregaServidor();
+    await guardaBase(novo);
+    await leLocal();
+    if (ocupado()) { precisaAtualizar = true; return; }
+    precisaAtualizar = false;
+    recompoe(); mostraTerritorio(false);
+  } catch (e) {} finally { atualizando = false; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { escondidoEm = Date.now(); return; }
+  repinta();
+  if (escondidoEm && Date.now() - escondidoEm > 30000) atualizaSilencioso();
+});
+window.addEventListener('pageshow', ev => { if (ev.persisted) { repinta(); atualizaSilencioso(); } });
+document.addEventListener('resume', () => { repinta(); atualizaSilencioso(); });
+window.addEventListener('online', () => atualizaSilencioso());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && FILA.length) tentaEnviar(); });
+
+/* Arrastar o quadro para baixo fecha, como se tocasse em Cancelar */
+function arrastarParaFechar(p){
+  let y0 = null, dy = 0, t0 = 0;
+  p.addEventListener('touchstart', ev => {
+    y0 = null;
+    if (salvando || ev.touches.length !== 1 || p.scrollTop > 0 || ev.target.closest('textarea')) return;
+    y0 = ev.touches[0].clientY; dy = 0; t0 = Date.now();
+  }, {passive:true});
+  p.addEventListener('touchmove', ev => {
+    if (y0 === null) return;
+    dy = ev.touches[0].clientY - y0;
+    if (dy <= 0) { p.style.transition = ''; p.style.transform = ''; if (dy < -10) y0 = null; return; }
+    if (ev.cancelable) ev.preventDefault();
+    p.style.transition = 'none'; p.style.transform = 'translateY(' + dy + 'px)';
+  }, {passive:false});
+  const solta = () => {
+    if (y0 === null) return;
+    y0 = null; p.style.transition = ''; p.style.transform = '';
+    if (dy > 90 || (dy > 40 && Date.now() - t0 < 250)) fecha();
+  };
+  p.addEventListener('touchend', solta); p.addEventListener('touchcancel', solta);
+}
+document.querySelectorAll('.painel').forEach(arrastarParaFechar);
+
+function mostraTerritorio(primeira){
+  document.title = (T.rotulo || T.codigo) + ' — Território';
+  $('carregando').style.display = 'none';
+  if (T.devolvido) return telaFim(T.devolvido);
+  if (T.devolucaoPendente) { telaDevPendente(); if (primeira) setTimeout(() => $('pendDevBtn').click(), 400); return; }
+  $('cod').textContent = 'Território ' + (T.rotulo || T.codigo);
+  $('loc').textContent = T.indicacoes ? T.cidade : T.localidade + (T.cidade ? ' — ' + T.cidade : '');
+  desenhaLista();
+  desenhaMapa();
+  if (!primeira) return;
+  setTimeout(verTodos, 400); // depois que a fonte e o layout assentam
+  // 1ª vez neste link: boas-vindas. Depois: se já registrou tudo, oferece a devolução.
+  if (!ls.get('boas_' + TOKEN)) { ls.set('boas_' + TOKEN, '1'); setTimeout(() => mostra('pBoas'), 500); }
+  else if (tudoFeito()) setTimeout(abreDevolver, 600);
+  else setTimeout(pulsaFaixa, 600);
+}
+/* O link não vale mais: avisa (e quantos registros feitos sem internet não puderam ser enviados) e apaga a cópia */
+async function linkInvalido(msg){
+  fechaSemTrava(); $('fundo').style.display = 'none'; $('app').style.display = 'none'; $('pendDev').style.display = 'none';
+  const n = RECUSAS.length;
+  falha(esc(msg) + (n ? '<br><br><b>' + n + (n === 1 ? ' registro feito' : ' registros feitos') + ' sem internet não ' + (n === 1 ? 'pôde' : 'puderam') + ' ser enviado' + (n === 1 ? '' : 's') + '.</b> Avise o responsável.' : ''));
+  try { await bdApagar('terr', TOKEN); for (const r of RECUSAS) await bdApagar('recusas', r.id); } catch (e) {}
+}
+function falha(txt){
+  $('carregando').style.display = 'none';
+  $('falhaTxt').innerHTML = txt;
+  $('falha').style.display = 'flex';
+}
+(async function iniciar(){
+  if (!TOKEN) return falha('Abra o link do território que você recebeu.');
+  if (!window.CONFIG || !/^(https:\/\/|http:\/\/localhost)/.test(CONFIG.API || '')) return falha('App ainda não configurado: falta o endereço da planilha no arquivo config.js.');
+  // 1) mostra na hora o que está guardado no aparelho (funciona sem internet)
+  await leLocal();
+  if (BASE_T) { recompoe(); mostraTerritorio(true); }
+  // 2) envia o que ficou pendente (deste e de outros links) e atualiza com a planilha
+  let todos = [];
+  try { todos = await bdTodos('fila'); } catch (e) {}
+  if (todos.length) await tentaEnviar();
+  try {
+    const novo = await carregaServidor();
+    const tinha = !!(T && T.enderecos);
+    await guardaBase(novo);
+    await leLocal();
+    if (tinha && ocupado()) { precisaAtualizar = true; return; }
+    recompoe(); mostraTerritorio(!tinha);
+  } catch (e) {
+    if (e.definitivo) return linkInvalido(e.message);   // ex.: território designado para outra pessoa
+    if (BASE_T) { precisaAtualizar = true; return; }     // sem conexão: segue com a cópia do aparelho
+    falha('<b>Sem internet.</b><br>Abra este link de novo quando tiver sinal para baixar o território.');
+  }
+})();
+</script>
+</body>
+</html>
