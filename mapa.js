@@ -1,9 +1,9 @@
 /*
  * Mapa de fundo do app do publicador.
- * - Com o arquivo da região (mapa/regiao.pmtiles, gerado pela ação "Gerar mapa da região" no GitHub):
- *   cada trecho baixado fica guardado no aparelho e o mapa funciona sem internet. Ao abrir o território
- *   com internet, o app já baixa a área do território (e um pouco em volta) para usar depois sem sinal.
- * - Sem o arquivo: usa o mapa do OpenStreetMap, que precisa de internet.
+ * - Com internet: mapa detalhado do OpenStreetMap (igual ao da gestão).
+ * - Sem internet: mapa da região (mapa/regiao.pmtiles, gerado pela ação "Gerar mapa da região" no GitHub),
+ *   com cada trecho guardado no aparelho. Ao abrir o território com internet, o app já baixa a área do
+ *   território (e um pouco em volta) para usar depois sem sinal.
  */
 var MAPA_ARQ = 'mapa/regiao.pmtiles';
 
@@ -51,18 +51,32 @@ function limpaMapaAntigo(versao) {
   }).catch(function () {});
 }
 
-/* Põe o mapa de fundo; devolve { pm, info } quando usa o arquivo da região */
+/*
+ * Mapa de fundo em duas camadas:
+ * - por cima, o mapa detalhado do OpenStreetMap (o mesmo da gestão: nomes de todas as ruas, ícones, cores);
+ *   os quadros já vistos ficam no cache do navegador e costumam aparecer até sem sinal;
+ * - por baixo, só quando falta internet, o mapa da região guardado no aparelho (mais simples, mas sempre disponível).
+ * Devolve { pm, info } quando existe o arquivo da região (usado para baixar a área do território).
+ */
 function camadaFundo(m) {
   return infoMapaRegiao().then(function (info) {
+    var pm = null, vetor = null;
     if (info && info.versao && self.pmtiles && self.protomapsL) {
-      var pm = new pmtiles.PMTiles(new FonteGuardada(MAPA_ARQ, info.versao));
-      protomapsL.leafletLayer({ url: pm, flavor: 'light', lang: 'pt', maxDataZoom: info.maxzoom || 15 }).addTo(m);
+      pm = new pmtiles.PMTiles(new FonteGuardada(MAPA_ARQ, info.versao));
       limpaMapaAntigo(info.versao);
-      return { pm: pm, info: info };
     }
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      { maxZoom: 19, attribution: '© OpenStreetMap', keepBuffer: 1, updateWhenIdle: true }).addTo(m);
-    return null;
+    var poeMapaRegiao = function () {
+      if (!pm || vetor) return;
+      vetor = protomapsL.leafletLayer({ url: pm, flavor: 'light', lang: 'pt', maxDataZoom: info.maxzoom || 15, zIndex: 1 }).addTo(m);
+    };
+    var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 19, attribution: '© OpenStreetMap', keepBuffer: 1, updateWhenIdle: true, zIndex: 2 }).addTo(m);
+    // quadro do mapa detalhado que não carregou (sem sinal): o mapa da região aparece por baixo
+    var falhas = 0;
+    osm.on('tileerror', function () { if (++falhas >= 2) poeMapaRegiao(); });
+    if (navigator.onLine === false) poeMapaRegiao();
+    window.addEventListener('offline', poeMapaRegiao);
+    return pm ? { pm: pm, info: info } : null;
   });
 }
 

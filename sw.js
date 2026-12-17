@@ -6,7 +6,7 @@
  *
  * Ao publicar uma versão nova dos arquivos, aumente o número abaixo.
  */
-var VERSAO_APP = 'app-1';
+var VERSAO_APP = 'app-2';
 importScripts('config.js', 'fila.js');
 
 var ARQUIVOS = [
