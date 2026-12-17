@@ -6,6 +6,6 @@
  * CENTRO: onde o mapa abre quando o território ainda não tem endereços (latitude, longitude).
  */
 var CONFIG = {
-  API: 'https://script.google.com/macros/s/AKfycbwul2rHW0-QnzdpVKLQBtH87epjtk8k1JB48O_LkuT2QBEDo98xYItYtMr44H6jTk0r/exec',
+  API: 'https://script.google.com/macros/s/AKfycbwO_KcE25ZwjcBsu_VdmF2rA3nLHbPDgKsMavsHfGkBewQT0YcXMBXnInG4ZqyxUqDMRw/exec',
   CENTRO: [-21.68, -51.07]
 };
